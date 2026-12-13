@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>葡萄酒窖適飲期模型 Wine Cellar Drink-Window Model</title>
+<meta name="description" content="葡萄酒收藏管理與適飲期（drink window）模型：依酒款類型估算上升／巔峰／衰退曲線、儲藏溫度對陳年速度的影響、巔峰提醒、JSON 匯出入。">
+<style>
+:root{--bg:#171114;--card:#241a1e;--card2:#2e2126;--ink:#f5ecec;--mut:#c9a9b2;--acc:#c94f6d;--gold:#e0b15c;--ok:#7fb069;--warn:#e8a33d;--bad:#e4572e;--line:#4a323b;--radius:14px}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC","Microsoft JhengHei",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
+header{padding:20px 16px 8px;max-width:1080px;margin:auto}
+h1{margin:.1em 0;font-size:clamp(1.5rem,5vw,2.3rem)}h2{font-size:1.15rem;margin:.2em 0 .6em;color:var(--gold)}
+.sub{color:var(--mut)}
+.age{background:#5c1a0e;border:2px solid var(--bad);color:#ffe9e0;border-radius:var(--radius);padding:12px 16px;font-weight:700;font-size:1.05rem;text-align:center;margin:14px auto;max-width:1080px}
+main{max-width:1080px;margin:auto;padding:8px 16px 24px;display:grid;gap:16px}
+@media(min-width:860px){main{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}}
+section{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+label{display:block;font-size:.86rem;color:var(--mut);margin:.45em 0 .15em}
+input,select,textarea{width:100%;padding:9px 10px;border-radius:9px;border:1px solid var(--line);background:var(--card2);color:var(--ink);font-size:1rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+button{background:var(--acc);color:#fff;border:0;border-radius:9px;padding:9px 14px;font-weight:700;cursor:pointer;font-size:.95rem}
+button.ghost{background:transparent;color:var(--gold);border:1px solid var(--gold)}
+button.small{padding:5px 9px;font-size:.82rem}
+.bottle{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:var(--card2)}
+.bottle h3{margin:.1em 0;font-size:1rem}
+.tag{display:inline-block;padding:1px 9px;border-radius:99px;font-size:.78rem;font-weight:700;color:#14100c}
+.tag.young{background:#9db8d2}.tag.approaching{background:var(--warn)}.tag.peak{background:var(--ok);color:#0e1a0a}
+.tag.pastpeak{background:var(--warn)}.tag.past{background:var(--bad);color:#fff}
+.timeline{height:14px;background:#120d0f;border-radius:7px;position:relative;margin:8px 0 4px}
+.timeline .win{position:absolute;top:0;height:100%;background:rgba(127,176,105,.55);border-radius:7px}
+.timeline .now{position:absolute;top:-3px;width:4px;height:20px;background:var(--gold);border-radius:2px}
+.note{font-size:.83rem;color:var(--mut)}
+.alert{border-left:4px solid var(--warn);padding:6px 10px;margin:6px 0;background:rgba(232,163,61,.08)}
+.alert.peak{border-color:var(--ok)}.alert.past{border-color:var(--bad)}
+canvas{max-width:100%;background:#120d0f;border-radius:10px}
+footer{max-width:1080px;margin:auto;padding:8px 16px 36px;color:var(--mut);font-size:.85rem}
+.stats{display:flex;gap:14px;flex-wrap:wrap}.stats b{font-size:1.4rem;color:var(--gold)}
+</style>
+</head>
+<body>
+<header>
+<h1>🍷 葡萄酒窖適飲期模型</h1>
+<p class="sub">Wine Cellar Drink-Window Model — 管理收藏、估算每瓶酒的上升／巔峰／衰退曲線，並依儲藏溫度修正陳年速度。</p>
+</header>
+<div class="age" role="alert">⚠️ 未滿十八歲禁止飲酒・飲酒過量，有害健康・酒後不開車</div>
+<main>
+
+<section class="wide">
+<h2>📊 酒窖總覽與提醒</h2>
+<div class="stats" id="stats"></div>
+<div id="alerts" style="margin-top:10px"></div>
+<p class="note">⚠️ 適飲期曲線是依酒款類型的<strong>粗略通則</strong>，不是保證：同類型不同酒莊、年份、釀造方式與瓶塞狀況差異極大，個別瓶差（bottle variation）永遠存在。請以實際品飲為準。</p>
+</section>
+
+<section>
+<h2>➕ 新增酒款</h2>
+<label>酒名</label><input id="bName" placeholder="例：Château 範例紅酒">
+<div class="grid">
+<div><label>類型</label><select id="bType"></select></div>
+<div><label>年份 Vintage</label><input id="bVintage" type="number" step="1" min="1900" max="2100" value="2018"></div>
+<div><label>產區 Region</label><input id="bRegion" placeholder="例：Bordeaux 波爾多"></div>
+<div><label>數量（瓶）</label><input id="bQty" type="number" step="1" min="1" value="1"></div>
+</div>
+<label>備註（選填）</label><input id="bNote" placeholder="例：結婚紀念日開">
+<button id="addBtn" type="button" style="margin-top:12px">加入酒窖</button>
+<p class="note" id="addMsg"></p>
+</section>
+
+<section>
+<h2>🌡️ 儲藏溫度與陳年速度</h2>
+<label>酒窖平均溫度（°C）<span id="tempVal"></span></label>
+<input id="temp" type="range" min="4" max="28" step="0.5" value="13">
+<div id="tempOut"></div>
+<p class="note">模型假設：以 13 °C 為基準，陳年速度每升高約 10 °C 約加倍（Q<sub>10</sub>≈2 的粗略化學反應速率近似），即速度倍率 = 2<sup>(T−13)/10</sup>。實際上高溫還會造成熱損傷、軟木塞乾縮與氧化，這些傷害<strong>不可逆</strong>且無法用「加速陳年」等價；溫度波動與光照、震動亦未納入模型。理想長期儲藏約 12–14 °C、避光、濕度約 60–70%。</p>
+<label>評估年份（預設今年，可往未來推演）</label>
+<input id="evalYear" type="number" step="1">
+</section>
+
+<section class="wide">
+<h2>📈 陳年曲線 Aging Curves</h2>
+<canvas id="curve" width="980" height="320"></canvas>
+<p class="note">縱軸為相對品質（0–1，模型值）；每條曲線依類型參數：上升期 → 巔峰平台 → 衰退。金色直線為目前評估年份對所選酒款的有效酒齡位置（見下方清單）。曲線形狀為教學用概化，非任何特定酒款的實測資料。</p>
+<div id="curveLegend" class="note"></div>
+</section>
+
+<section class="wide">
+<h2>🍾 我的收藏 Collection</h2>
+<div class="grid">
+<div><label>排序</label><select id="sortSel">
+<option value="urgency">依急迫性（先喝優先）</option>
+<option value="vintage">依年份（舊→新）</option>
+<option value="name">依酒名</option>
+<option value="peakEnd">依巔峰結束年</option>
+</select></div>
+<div><label>篩選狀態</label><select id="filterSel">
+<option value="all">全部</option><option value="young">尚年輕</option><option value="approaching">即將進入巔峰</option>
+<option value="peak">巔峰期</option><option value="pastpeak">已過巔峰</option><option value="past">疑似過期</option>
+</select></div>
+</div>
+<div id="list" style="margin-top:12px"></div>
+</section>
+
+<section class="wide">
+<h2>💾 資料匯出／匯入</h2>
+<p class="note">收藏保存在本機瀏覽器 localStorage，不上傳。匯出 JSON 可備份或搬移到其他裝置；匯入會取代目前收藏（請先匯出備份）。</p>
+<div class="grid">
+<button id="exportBtn" type="button">匯出 JSON（下載）</button>
+<button id="clearBtn" type="button" class="ghost">清空收藏</button>
+</div>
+<label>或貼上 JSON 後匯入</label>
+<textarea id="importText" rows="4" placeholder='[{"name":"...","type":"boldRed","vintage":2015,"region":"...","qty":2}]'></textarea>
+<button id="importBtn" type="button" class="ghost" style="margin-top:8px">匯入 JSON</button>
+<p class="note" id="ioMsg"></p>
+</section>
+</main>
+<footer>
+<p><strong>未滿十八歲禁止飲酒。飲酒過量，有害健康。酒後請勿駕車。</strong></p>
+<p>免責聲明：本頁為非營利教育／資訊用途。適飲期與陳年曲線為依酒款類型的粗略通則模型，不保證任何特定酒款的品質、保存狀態或投資價值；實際適飲期受酒莊、年份、釀造、瓶塞、運輸與儲藏條件影響。飲酒請適量並遵守所在地法律。資料僅存於本機瀏覽器。</p>
+</footer>
+
+<script>
+'use strict';
+var $=function(id){return document.getElementById(id);};
+var LS_KEY='wine-cellar-model-v1';
+
+/* Aging parameters per type: years from vintage.
+   peakStart/peakEnd = drink window (peak plateau), end = quality ~0.
+   Rough generalizations for typical quality wines of each type. */
+var TYPES={
+ lightWhite:{label:'清爽白酒（Sauvignon Blanc 等）',peakStart:1,peakEnd:3,end:6,color:'#cfe3a8'},
+ richWhite:{label:'豐潤白酒（Chardonnay／Riesling 陳年型）',peakStart:3,peakEnd:8,end:15,color:'#e8d27a'},
+ rose:{label:'粉紅酒 Rosé',peakStart:0.5,peakEnd:2,end:4,color:'#e8a0b4'},
+ sparkling:{label:'氣泡酒（香檳 NV／年份香檳）',peakStart:2,peakEnd:7,end:14,color:'#f2e6b8'},
+ lightRed:{label:'輕盈紅酒（Beaujolais／Pinot Noir 基本款）',peakStart:1,peakEnd:4,end:8,color:'#d9707e'},
+ mediumRed:{label:'中型紅酒（Chianti／Rioja Crianza 等）',peakStart:3,peakEnd:8,end:14,color:'#b83a52'},
+ boldRed:{label:'濃郁紅酒（Bordeaux／Barolo／Napa Cab）',peakStart:6,peakEnd:15,end:28,color:'#7e1f38'},
+ sweet:{label:'甜酒／貴腐（Sauternes 等）',peakStart:5,peakEnd:20,end:40,color:'#e0a84f'},
+ fortified:{label:'加烈酒（Vintage Port 等）',peakStart:10,peakEnd:30,end:55,color:'#8a4b2a'}
+};
+function smooth(t){t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);}
+/* Relative quality 0..1 at effective age (years since vintage). */
+function qualityAt(type,age){
+  var p=TYPES[type];if(!p||age<0)return 0;
+  if(age<p.peakStart)return 0.35+0.65*smooth(age/p.peakStart); /* drinkable young, improving */
+  if(age<=p.peakEnd){
+    var mid=(p.peakStart+p.peakEnd)/2,half=Math.max(0.001,(p.peakEnd-p.peakStart)/2);
+    return 1-0.04*Math.pow((age-mid)/half,2); /* gentle dome on plateau */
+  }
+  if(age>=p.end)return 0;
+  var t=(age-p.peakEnd)/(p.end-p.peakEnd);
+  return 0.96*Math.pow(1-t,1.35); /* accelerating decline */
+}
+function agingRate(tempC){return Math.pow(2,(tempC-13)/10);} /* Q10~2 vs 13C baseline */
+function effectiveAge(vintage,evalYear,tempC){return Math.max(0,(evalYear-vintage))*agingRate(tempC);}
+/* Calendar years (at given storage temp) when window opens/closes. */
+function drinkWindow(bottle,tempC){
+  var p=TYPES[bottle.type],rate=agingRate(tempC);
+  return {start:bottle.vintage+p.peakStart/rate,peakEnd:bottle.vintage+p.peakEnd/rate,end:bottle.vintage+p.end/rate};
+}
+function statusOf(bottle,evalYear,tempC){
+  var p=TYPES[bottle.type],age=effectiveAge(bottle.vintage,evalYear,tempC),w=drinkWindow(bottle,tempC);
+  var status;
+  if(age>=p.end)status='past';
+  else if(age>p.peakEnd)status='pastpeak';
+  else if(age>=p.peakStart)status='peak';
+  else if(w.start-evalYear<=1)status='approaching';
+  else status='young';
+  return {status:status,effectiveAge:age,quality:qualityAt(bottle.type,age),window:w,
+    yearsToPeak:Math.max(0,w.start-evalYear),yearsLeftInPeak:Math.max(0,w.peakEnd-evalYear)};
+}
+var STATUS_LABEL={young:'尚年輕',approaching:'即將進入巔峰',peak:'巔峰期',pastpeak:'已過巔峰・盡快飲用',past:'疑似過期'};
+var URGENCY={past:0,pastpeak:1,peak:2,approaching:3,young:4};
+
+var state={bottles:[],tempC:13,evalYear:new Date().getFullYear(),sort:'urgency',filter:'all'};
+var SAMPLE=[
+ {name:'範例：波爾多紅酒',type:'boldRed',vintage:2015,region:'Bordeaux 波爾多',qty:3,note:'範例資料，可刪除'},
+ {name:'範例：清爽白酒',type:'lightWhite',vintage:new Date().getFullYear()-1,region:'Loire 羅亞爾河',qty:2,note:'範例資料，可刪除'},
+ {name:'範例：年份香檳',type:'sparkling',vintage:new Date().getFullYear()-6,region:'Champagne 香檳',qty:1,note:'範例資料，可刪除'}
+];
+function validateBottle(b){
+  if(!b||typeof b.name!=='string'||!b.name.trim())return null;
+  if(!TYPES[b.type])return null;
+  var v=parseInt(b.vintage,10);if(isNaN(v)||v<1900||v>2100)return null;
+  var q=parseInt(b.qty,10);if(isNaN(q)||q<1)q=1;
+  return {name:b.name.trim(),type:b.type,vintage:v,region:String(b.region||''),qty:q,note:String(b.note||'')};
+}
+function save(){try{localStorage.setItem(LS_KEY,JSON.stringify(state.bottles));}catch(e){}}
+function load(){
+  try{var raw=localStorage.getItem(LS_KEY);
+    if(raw){var arr=JSON.parse(raw);state.bottles=(Array.isArray(arr)?arr:[]).map(validateBottle).filter(Boolean);return state.bottles.length;}
+  }catch(e){}
+  state.bottles=SAMPLE.map(validateBottle);save();return state.bottles.length;
+}
+function addBottle(b){var v=validateBottle(b);if(!v)return null;state.bottles.push(v);save();render();return v;}
+function removeBottle(i){if(i<0||i>=state.bottles.length)return false;state.bottles.splice(i,1);save();render();return true;}
+function drinkOne(i){var b=state.bottles[i];if(!b)return false;b.qty--;if(b.qty<=0)state.bottles.splice(i,1);save();render();return true;}
+function exportJSON(){return JSON.stringify(state.bottles,null,2);}
+function importJSON(text){
+  var arr;try{arr=JSON.parse(text);}catch(e){return {ok:false,error:'JSON 格式錯誤'};}
+  if(!Array.isArray(arr))return {ok:false,error:'需要 JSON 陣列'};
+  var valid=arr.map(validateBottle).filter(Boolean);
+  if(!valid.length)return {ok:false,error:'沒有有效的酒款資料'};
+  state.bottles=valid;save();render();
+  return {ok:true,count:valid.length,skipped:arr.length-valid.length};
+}
+function alerts(evalYear,tempC){
+  return state.bottles.map(function(b,i){var s=statusOf(b,evalYear,tempC);return {index:i,bottle:b,status:s.status,info:s};})
+    .filter(function(a){return a.status!=='young';})
+    .sort(function(a,b){return URGENCY[a.status]-URGENCY[b.status];});
+}
+function sortedBottles(){
+  var arr=state.bottles.map(function(b,i){return {bottle:b,index:i,info:statusOf(b,state.evalYear,state.tempC)};});
+  if(state.filter!=='all')arr=arr.filter(function(x){return x.info.status===state.filter;});
+  arr.sort(function(a,b){
+    if(state.sort==='vintage')return a.bottle.vintage-b.bottle.vintage;
+    if(state.sort==='name')return a.bottle.name.localeCompare(b.bottle.name);
+    if(state.sort==='peakEnd')return a.info.window.peakEnd-b.info.window.peakEnd;
+    return (URGENCY[a.info.status]-URGENCY[b.info.status])||(a.info.window.peakEnd-b.info.window.peakEnd);
+  });
+  return arr;
+}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function fmt(v,d){return (Math.round(v*Math.pow(10,d))/Math.pow(10,d)).toFixed(d);}
+
+function drawCurves(){
+  var cv=$('curve');if(!cv)return;
+  var ctx=null;try{ctx=cv.getContext&&cv.getContext('2d');}catch(e){ctx=null;}
+  if(!ctx)return; /* jsdom / no canvas */
+  var W=cv.width,H=cv.height,pad=36,maxAge=40;
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle='#4a323b';ctx.fillStyle='#c9a9b2';ctx.font='12px sans-serif';
+  for(var g=0;g<=4;g++){var y=H-pad-(H-2*pad)*g/4;ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(W-10,y);ctx.stroke();
+    ctx.fillText((g/4).toFixed(2),4,y+4);}
+  for(var yr=0;yr<=maxAge;yr+=5){var x=pad+(W-pad-14)*yr/maxAge;ctx.fillText(yr+'年',x-8,H-12);}
+  Object.keys(TYPES).forEach(function(k){
+    ctx.strokeStyle=TYPES[k].color;ctx.lineWidth=2;ctx.beginPath();
+    for(var a=0;a<=maxAge;a+=0.25){
+      var px=pad+(W-pad-14)*a/maxAge,py=H-pad-(H-2*pad)*qualityAt(k,a);
+      if(a===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
+    }
+    ctx.stroke();ctx.lineWidth=1;
+  });
+}
+function render(){
+  var totalQty=state.bottles.reduce(function(s,b){return s+b.qty;},0);
+  var counts={};state.bottles.forEach(function(b){var st=statusOf(b,state.evalYear,state.tempC).status;counts[st]=(counts[st]||0)+b.qty;});
+  $('stats').innerHTML='<span><b>'+state.bottles.length+'</b> 款</span><span><b>'+totalQty+'</b> 瓶</span>'+
+    Object.keys(STATUS_LABEL).filter(function(k){return counts[k];}).map(function(k){
+      return '<span>'+STATUS_LABEL[k]+' <b>'+counts[k]+'</b> 瓶</span>';}).join('');
+  var al=alerts(state.evalYear,state.tempC);
+  $('alerts').innerHTML=al.length?al.map(function(a){
+    var msg=a.status==='peak'?'正值巔峰（約至 '+fmt(a.info.window.peakEnd,0)+' 年）':
+      a.status==='approaching'?'約 '+fmt(a.info.yearsToPeak,1)+' 年後進入巔峰':
+      a.status==='pastpeak'?'已過巔峰，建議盡快飲用':'模型估計已過適飲期，開瓶前請有心理準備';
+    return '<div class="alert '+a.status+'">🍷 <strong>'+esc(a.bottle.name)+'</strong>（'+a.bottle.vintage+'，×'+a.bottle.qty+'）— '+msg+'</div>';
+  }).join(''):'<p class="note">目前沒有進入或超過巔峰的酒款提醒。</p>';
+  var rate=agingRate(state.tempC);
+  $('tempVal').textContent='：'+fmt(state.tempC,1)+' °C';
+  $('tempOut').innerHTML='陳年速度約為 13 °C 基準的 <strong>'+fmt(rate,2)+' 倍</strong>'+
+    (state.tempC>=20?' <span style="color:var(--bad);font-weight:700">⚠️ 此溫度長期儲藏有熱損傷風險</span>':
+     state.tempC<=8?'（偏冷，陳年緩慢；注意軟木塞乾燥）':'')+
+    '<br><span class="note">例：濃郁紅酒在 13 °C 約第 6–15 年為巔峰，在目前溫度下約為第 '+fmt(6/rate,1)+'–'+fmt(15/rate,1)+' 年。</span>';
+  var items=sortedBottles();
+  $('list').innerHTML=items.length?items.map(function(x){
+    var b=x.bottle,info=x.info,w=info.window;
+    var span=Math.max(1,w.end-b.vintage);
+    var left=(w.start-b.vintage)/span*100,width=(w.peakEnd-w.start)/span*100;
+    var now=Math.max(0,Math.min(100,(state.evalYear-b.vintage)/span*100));
+    return '<div class="bottle"><h3>'+esc(b.name)+' <span class="tag '+info.status+'">'+STATUS_LABEL[info.status]+'</span></h3>'+
+    '<div class="note">'+b.vintage+' 年份・'+esc(TYPES[b.type].label)+(b.region?'・'+esc(b.region):'')+'・×'+b.qty+' 瓶'+(b.note?'・'+esc(b.note):'')+'</div>'+
+    '<div>適飲窗（巔峰）約 <strong>'+fmt(w.start,0)+'–'+fmt(w.peakEnd,0)+' 年</strong>，模型衰退至約 '+fmt(w.end,0)+' 年；'+
+    '有效酒齡 '+fmt(info.effectiveAge,1)+' 年，相對品質指標 '+fmt(info.quality,2)+'</div>'+
+    '<div class="timeline"><div class="win" style="left:'+left+'%;width:'+width+'%"></div><div class="now" style="left:'+now+'%"></div></div>'+
+    '<div class="note">'+b.vintage+' 年 ── 綠色為巔峰窗，金線為評估年份 '+state.evalYear+' ── '+fmt(w.end,0)+' 年</div>'+
+    '<button type="button" class="ghost small" data-drink="'+x.index+'">🍷 開一瓶（-1）</button> '+
+    '<button type="button" class="ghost small" data-del="'+x.index+'">刪除</button></div>';
+  }).join(''):'<p class="note">（此篩選下沒有酒款）</p>';
+  document.querySelectorAll('[data-del]').forEach(function(el){el.addEventListener('click',function(){removeBottle(+el.dataset.del);});});
+  document.querySelectorAll('[data-drink]').forEach(function(el){el.addEventListener('click',function(){drinkOne(+el.dataset.drink);});});
+  $('curveLegend').innerHTML=Object.keys(TYPES).map(function(k){
+    return '<span style="color:'+TYPES[k].color+'">■</span> '+esc(TYPES[k].label)+'（巔峰 '+TYPES[k].peakStart+'–'+TYPES[k].peakEnd+' 年）';
+  }).join('<br>');
+  drawCurves();
+}
+function init(){
+  $('bType').innerHTML=Object.keys(TYPES).map(function(k){return '<option value="'+k+'">'+esc(TYPES[k].label)+'</option>';}).join('');
+  $('evalYear').value=state.evalYear;
+  load();
+  $('addBtn').addEventListener('click',function(){
+    var v=addBottle({name:$('bName').value,type:$('bType').value,vintage:$('bVintage').value,
+      region:$('bRegion').value,qty:$('bQty').value,note:$('bNote').value});
+    $('addMsg').textContent=v?'已加入：'+v.name:'請填寫酒名並確認年份（1900–2100）。';
+    if(v)$('bName').value='';
+  });
+  $('temp').addEventListener('input',function(){state.tempC=parseFloat($('temp').value)||13;render();});
+  $('evalYear').addEventListener('input',function(){var y=parseInt($('evalYear').value,10);if(!isNaN(y))state.evalYear=y;render();});
+  $('sortSel').addEventListener('change',function(){state.sort=$('sortSel').value;render();});
+  $('filterSel').addEventListener('change',function(){state.filter=$('filterSel').value;render();});
+  $('exportBtn').addEventListener('click',function(){
+    var text=exportJSON();$('importText').value=text;
+    try{var blob=new Blob([text],{type:'application/json'});var a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);a.download='wine-cellar.json';a.click();
+      setTimeout(function(){URL.revokeObjectURL(a.href);},500);}catch(e){}
+    $('ioMsg').textContent='已匯出 '+state.bottles.length+' 款（同時顯示於下方文字框）。';
+  });
+  $('importBtn').addEventListener('click',function(){
+    var r=importJSON($('importText').value);
+    $('ioMsg').textContent=r.ok?('匯入成功：'+r.count+' 款'+(r.skipped?'，略過 '+r.skipped+' 筆無效資料':'')):('匯入失敗：'+r.error);
+  });
+  $('clearBtn').addEventListener('click',function(){state.bottles=[];save();render();$('ioMsg').textContent='收藏已清空。';});
+  render();
+}
+init();
+window.__app={state:state,TYPES:TYPES,STATUS_LABEL:STATUS_LABEL,qualityAt:qualityAt,agingRate:agingRate,
+ effectiveAge:effectiveAge,drinkWindow:drinkWindow,statusOf:statusOf,validateBottle:validateBottle,
+ addBottle:addBottle,removeBottle:removeBottle,drinkOne:drinkOne,exportJSON:exportJSON,importJSON:importJSON,
+ alerts:alerts,sortedBottles:sortedBottles,load:load,save:save,render:render,LS_KEY:LS_KEY};
+</script>
+</body>
+</html>
